@@ -4,6 +4,8 @@ import { join, extname, dirname } from "node:path";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { checkDay, type Day, type Days } from "./days.ts";
+import { askRateService, openMileageRate } from "./mileage-rate.ts";
+import { isoDate } from "../public/hours.js";
 
 const HOST = process.env.HOST ?? "127.0.0.1";
 const PORT = Number(process.env.PORT ?? 3300);
@@ -39,6 +41,8 @@ let days: Days = {};
 try {
   days = JSON.parse(await readFile(DAYS_FILE, "utf8")) as Days;
 } catch {}
+
+const mileageRate = await openMileageRate(DATA, askRateService);
 
 let secret: Buffer;
 try {
@@ -190,6 +194,16 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
       JSON.stringify({ at: new Date().toISOString(), date, before, after }) + "\n",
     );
     return send(res, 200, after ?? {});
+  }
+
+  if (url.pathname === "/api/mileage-rate" && req.method === "GET") {
+    const checked = await mileageRate.check(isoDate(new Date()));
+    return send(res, "error" in checked ? 503 : 200, checked);
+  }
+
+  if (url.pathname === "/api/mileage-rate" && req.method === "PUT") {
+    const accepted = await mileageRate.accept(await readJson(req));
+    return send(res, "error" in accepted ? 400 : 200, accepted);
   }
 
   return send(res, 404, { error: "not found" });

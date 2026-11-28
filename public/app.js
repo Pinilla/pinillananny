@@ -2,6 +2,7 @@ import {
   dayMinutes,
   totalHours,
   totalMiles,
+  mileagePay,
   parseMiles,
   roundHours,
   isoDate,
@@ -15,6 +16,7 @@ const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 let monday = mondayOf(new Date());
 let followToday = true;
 let days = {};
+let payRate = null;
 
 async function call(method, path, body) {
   const res = await fetch(path, {
@@ -112,6 +114,7 @@ function render() {
   const entries = dates.map((d) => days[d]).filter(Boolean);
   $("total-value").textContent = totalHours(entries);
   $("miles-value").textContent = totalMiles(entries);
+  $("pay-value").textContent = payRate ? `$${weekPay(entries)}` : "$–";
 
   const bad = dates.filter((d) => days[d]?.in && days[d]?.out && dayMinutes(days[d]) === null);
   const open = dates.filter((d) => d !== today && !days[d]?.in !== !days[d]?.out);
@@ -231,8 +234,51 @@ async function punch(key) {
   }
 }
 
+function weekPay(entries) {
+  return mileagePay(totalMiles(entries), payRate.cents);
+}
+
+function centsText(rate) {
+  return `${rate.cents}¢`;
+}
+
+async function chooseRate(checked) {
+  if (!checked.newer) {
+    return checked.rate;
+  }
+  const question = `The IRS mileage rate changed from ${centsText(checked.rate)} to ${centsText(checked.newer)} a mile on ${shortDate(checked.newer.from)}. Use the new rate?`;
+  if (!confirm(question)) {
+    return checked.rate;
+  }
+  const accepted = await call("PUT", "/api/mileage-rate", checked.newer);
+  return accepted.rate;
+}
+
+async function workOutPay() {
+  const checked = await call("GET", "/api/mileage-rate");
+  payRate = await chooseRate(checked);
+  if (checked.note) {
+    toast(checked.note);
+  }
+  render();
+  const dollars = weekPay(
+    weekDates(monday)
+      .map((d) => days[d])
+      .filter(Boolean),
+  );
+  await copyText(dollars);
+  $("pay-hint").textContent = `At ${centsText(payRate)} a mile. Copied ${dollars}`;
+}
+
 async function copyTotal(button) {
   const text = $(button.dataset.copy).textContent;
+  await copyText(text);
+  const hint = button.querySelector(".total-hint");
+  hint.textContent = `Copied ${text}`;
+  setTimeout(() => (hint.textContent = "Tap to copy"), 2000);
+}
+
+async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
@@ -246,9 +292,6 @@ async function copyTotal(button) {
     document.execCommand("copy");
     ta.remove();
   }
-  const hint = button.querySelector(".total-hint");
-  hint.textContent = `Copied ${text}`;
-  setTimeout(() => (hint.textContent = "Tap to copy"), 2000);
 }
 
 function moveWeek(weeks) {
@@ -280,6 +323,13 @@ $("leave").addEventListener("click", () => punch("out"));
 for (const id of ["total", "miles-total"]) {
   $(id).addEventListener("click", () => copyTotal($(id)));
 }
+$("pay-total").addEventListener("click", () =>
+  workOutPay().catch((err) => {
+    if (err.message !== "login") {
+      toast(err.message);
+    }
+  }),
+);
 $("prev").addEventListener("click", () => moveWeek(-1));
 $("next").addEventListener("click", () => moveWeek(1));
 $("this-week").addEventListener("click", () => {

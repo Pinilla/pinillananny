@@ -46,6 +46,13 @@ export function totalMiles(entries) {
   return String(hundredths / 100);
 }
 
+export function mileagePay(miles, cents) {
+  const milesHundredths = Math.round(Number(miles) * 100);
+  const centsTenths = Math.round(cents * 10);
+  const totalCents = Math.round((milesHundredths * centsTenths) / 1000);
+  return (totalCents / 100).toFixed(2);
+}
+
 export function isoDate(d) {
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;

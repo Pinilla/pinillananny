@@ -5,6 +5,7 @@ import {
   dayMinutes,
   totalHours,
   totalMiles,
+  mileagePay,
   parseMiles,
   roundHours,
   mondayOf,
@@ -111,4 +112,11 @@ test("parseMiles reads numbers and text, rounded to the hundredth", () => {
   for (const bad of ["", null, undefined, "abc", "-1", 2000.5]) {
     assert.equal(parseMiles(bad), null, String(bad));
   }
+});
+
+test("mileage pay is the miles times the rate, rounded to the cent", () => {
+  assert.equal(mileagePay("45.5", 76), "34.58");
+  assert.equal(mileagePay("10", 72.5), "7.25");
+  assert.equal(mileagePay("0.33", 72.5), "0.24");
+  assert.equal(mileagePay("0", 76), "0.00");
 });
