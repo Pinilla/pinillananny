@@ -268,6 +268,9 @@ button {
   border-radius: 16px;
   background: var(--card);
 }
+.total.pay {
+  grid-column: 1 / -1;
+}
 .total:active {
   transform: scale(0.99);
 }
