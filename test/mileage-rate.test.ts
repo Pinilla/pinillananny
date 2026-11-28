@@ -1,23 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { askRateService, openMileageRate, type Rate } from "../src/mileage-rate.ts";
+import {
+  askRateService,
+  openMileageRate,
+  type MileageRate,
+  type Rate,
+} from "../src/mileage-rate.ts";
 
 const JULY: Rate = { cents: 76, from: "2026-07-01", through: "2026-12-31" };
-const NEXT_YEAR_SAME: Rate = { cents: 76, from: "2027-01-01", through: "2027-12-31" };
-const NEXT_YEAR_UP: Rate = { cents: 78, from: "2027-01-01", through: "2027-12-31" };
+const NEXT_YEAR: Rate = { cents: 78, from: "2027-01-01", through: "2027-12-31" };
 
 type Asked = { dates: string[] };
 
 async function withRate(
   answers: (Rate | Error)[],
-  run: (
-    rate: Awaited<ReturnType<typeof openMileageRate>>,
-    asked: Asked,
-    dir: string,
-  ) => Promise<void>,
+  run: (rate: MileageRate, asked: Asked, dir: string) => Promise<void>,
 ) {
   const dir = await mkdtemp(join(tmpdir(), "nanny-rate-"));
   const asked: Asked = { dates: [] };
@@ -30,82 +30,87 @@ async function withRate(
     return answer;
   };
   try {
-    await run(await openMileageRate(dir, askRate), asked, dir);
+    await run(openMileageRate(dir, askRate), asked, dir);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-test("the first check asks the service and saves the rate", async () => {
-  await withRate([JULY], async (rate, asked) => {
-    assert.deepEqual(await rate.check("2026-11-28"), { rate: JULY });
-    assert.deepEqual(asked.dates, ["2026-11-28"]);
-  });
-});
-
-test("a saved rate is used without asking until the day after it ends", async () => {
-  await withRate([JULY], async (rate, asked) => {
-    await rate.check("2026-11-28");
-    assert.deepEqual(await rate.check("2026-12-31"), { rate: JULY });
-    assert.deepEqual(asked.dates, ["2026-11-28"]);
-  });
-});
-
-test("after the saved rate ends, the same rate from the service is saved for its new dates", async () => {
-  await withRate([JULY, NEXT_YEAR_SAME], async (rate, asked) => {
-    await rate.check("2026-11-28");
-    assert.deepEqual(await rate.check("2027-01-04"), { rate: NEXT_YEAR_SAME });
-    assert.deepEqual(await rate.check("2027-02-01"), { rate: NEXT_YEAR_SAME });
-    assert.deepEqual(asked.dates, ["2026-11-28", "2027-01-04"]);
-  });
-});
-
-test("a different rate from the service is offered, and the saved one stays until it's accepted", async () => {
-  await withRate([JULY, NEXT_YEAR_UP, NEXT_YEAR_UP], async (rate) => {
-    await rate.check("2026-11-28");
-    assert.deepEqual(await rate.check("2027-01-04"), { rate: JULY, newer: NEXT_YEAR_UP });
-    assert.deepEqual(await rate.check("2027-01-05"), { rate: JULY, newer: NEXT_YEAR_UP });
-    assert.deepEqual(await rate.accept(NEXT_YEAR_UP), { rate: NEXT_YEAR_UP });
-    assert.deepEqual(await rate.check("2027-01-06"), { rate: NEXT_YEAR_UP });
-  });
-});
-
-test("when the service can't be reached, the saved rate is used with a note", async () => {
-  await withRate([JULY, new Error("down")], async (rate) => {
-    await rate.check("2026-11-28");
-    const checked = await rate.check("2027-01-04");
-    assert.ok("note" in checked);
-    assert.deepEqual(checked.rate, JULY);
-  });
-});
-
-test("when the service can't be reached and nothing is saved, the check fails", async () => {
-  await withRate([new Error("down")], async (rate) => {
-    assert.ok("error" in (await rate.check("2026-11-28")));
-  });
-});
-
-test("a saved rate is still there after reopening", async () => {
-  await withRate([JULY], async (rate, asked, dir) => {
-    await rate.check("2026-11-28");
-    const reopened = await openMileageRate(dir, async () => {
-      throw new Error("should not ask");
-    });
-    assert.deepEqual(await reopened.check("2026-12-01"), { rate: JULY });
-    assert.equal(asked.dates.length, 1);
-  });
-});
-
-test("accepting something that isn't a rate is refused", async () => {
+test("with nothing saved, the rate is expired and has no value", async () => {
   await withRate([], async (rate) => {
-    for (const body of [
-      null,
-      { cents: "76" },
-      { cents: 76, from: "2027-01-01" },
-      { ...JULY, cents: -1 },
-    ]) {
-      assert.ok("error" in (await rate.accept(body)), JSON.stringify(body));
+    assert.deepEqual(await rate.status("2026-11-28"), { rate: null, state: "expired" });
+  });
+});
+
+test("a saved rate is current through its last day, and expired the day after", async () => {
+  await withRate([], async (rate) => {
+    await rate.setByHand(JULY, "2026-11-28");
+    assert.deepEqual(await rate.status("2026-12-31"), { rate: JULY, state: "current" });
+    assert.deepEqual(await rate.status("2027-01-01"), { rate: JULY, state: "expired" });
+  });
+});
+
+test("checking the status never asks the service", async () => {
+  await withRate([], async (rate, asked) => {
+    await rate.status("2027-01-04");
+    assert.deepEqual(asked.dates, []);
+  });
+});
+
+test("refreshing saves the service's rate for today", async () => {
+  await withRate([NEXT_YEAR], async (rate, asked) => {
+    await rate.setByHand(JULY, "2026-11-28");
+    assert.deepEqual(await rate.refresh("2027-01-04"), { rate: NEXT_YEAR, state: "current" });
+    assert.deepEqual(await rate.status("2027-01-05"), { rate: NEXT_YEAR, state: "current" });
+    assert.deepEqual(asked.dates, ["2027-01-04"]);
+  });
+});
+
+test("a failed refresh marks the integration broken and keeps the last rate", async () => {
+  await withRate([new Error("down")], async (rate) => {
+    await rate.setByHand(JULY, "2026-11-28");
+    assert.deepEqual(await rate.refresh("2027-01-04"), { rate: JULY, state: "broken" });
+  });
+});
+
+test("a refresh that returns a rate not covering today also marks it broken", async () => {
+  await withRate([JULY], async (rate) => {
+    assert.deepEqual(await rate.refresh("2027-01-04"), { rate: null, state: "broken" });
+  });
+});
+
+test("broken stays broken across reopening, even inside a rate's dates", async () => {
+  await withRate([new Error("down")], async (rate, _asked, dir) => {
+    await rate.setByHand(JULY, "2026-11-28");
+    await rate.refresh("2026-11-28");
+    const reopened = openMileageRate(dir, async () => JULY);
+    assert.deepEqual(await reopened.status("2026-11-28"), { rate: JULY, state: "broken" });
+  });
+});
+
+test("setting a rate by hand clears broken", async () => {
+  await withRate([new Error("down")], async (rate) => {
+    await rate.refresh("2027-01-04");
+    assert.deepEqual(await rate.setByHand(NEXT_YEAR, "2027-01-04"), {
+      rate: NEXT_YEAR,
+      state: "current",
+    });
+  });
+});
+
+test("setting something that isn't a rate by hand is refused", async () => {
+  await withRate([], async (rate) => {
+    const bad = [null, { cents: "76" }, { cents: 76, from: "2027-01-01" }, { ...JULY, cents: -1 }];
+    for (const value of bad) {
+      assert.ok("error" in (await rate.setByHand(value, "2026-11-28")), JSON.stringify(value));
     }
+  });
+});
+
+test("a rate file saved before the broken flag existed still reads", async () => {
+  await withRate([], async (rate, _asked, dir) => {
+    await writeFile(join(dir, "mileage-rate.json"), JSON.stringify(JULY));
+    assert.deepEqual(await rate.status("2026-11-28"), { rate: JULY, state: "current" });
   });
 });
 

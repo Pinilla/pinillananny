@@ -42,7 +42,7 @@ try {
   days = JSON.parse(await readFile(DAYS_FILE, "utf8")) as Days;
 } catch {}
 
-const mileageRate = await openMileageRate(DATA, askRateService);
+const mileageRate = openMileageRate(DATA, askRateService);
 
 let secret: Buffer;
 try {
@@ -197,13 +197,11 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
   }
 
   if (url.pathname === "/api/mileage-rate" && req.method === "GET") {
-    const checked = await mileageRate.check(isoDate(new Date()));
-    return send(res, "error" in checked ? 503 : 200, checked);
+    return send(res, 200, await mileageRate.status(isoDate(new Date())));
   }
 
-  if (url.pathname === "/api/mileage-rate" && req.method === "PUT") {
-    const accepted = await mileageRate.accept(await readJson(req));
-    return send(res, "error" in accepted ? 400 : 200, accepted);
+  if (url.pathname === "/api/mileage-rate/refresh" && req.method === "POST") {
+    return send(res, 200, await mileageRate.refresh(isoDate(new Date())));
   }
 
   return send(res, 404, { error: "not found" });
