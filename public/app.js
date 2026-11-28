@@ -16,7 +16,7 @@ const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 let monday = mondayOf(new Date());
 let followToday = true;
 let days = {};
-let payRate = null;
+let mileage = { rate: null, state: "current" };
 
 async function call(method, path, body) {
   const res = await fetch(path, {
@@ -37,7 +37,10 @@ async function call(method, path, body) {
 
 async function loadWeek() {
   const dates = weekDates(monday);
-  days = await call("GET", `/api/days?from=${dates[0]}&to=${dates[6]}`);
+  [days, mileage] = await Promise.all([
+    call("GET", `/api/days?from=${dates[0]}&to=${dates[6]}`),
+    call("GET", "/api/mileage-rate"),
+  ]);
   render();
 }
 
@@ -114,8 +117,10 @@ function render() {
   const entries = dates.map((d) => days[d]).filter(Boolean);
   $("total-value").textContent = totalHours(entries);
   $("miles-value").textContent = totalMiles(entries);
-  $("pay-value").hidden = !payRate;
-  $("pay-value").textContent = payRate ? `$${weekPay(entries)}` : "";
+  $("pay-amount").textContent = mileage.rate
+    ? mileagePay(totalMiles(entries), mileage.rate.cents)
+    : "–";
+  renderRateBanner();
 
   const bad = dates.filter((d) => days[d]?.in && days[d]?.out && dayMinutes(days[d]) === null);
   const open = dates.filter((d) => d !== today && !days[d]?.in !== !days[d]?.out);
@@ -235,48 +240,60 @@ async function punch(key) {
   }
 }
 
-function weekPay(entries) {
-  return mileagePay(totalMiles(entries), payRate.cents);
+function fullDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
-function centsText(rate) {
-  return `${rate.cents}¢`;
+function rateText(rate) {
+  return `${rate.cents}¢ a mile`;
 }
 
-async function chooseRate(checked) {
-  if (!checked.newer) {
-    return checked.rate;
+function rateBannerText() {
+  if (mileage.state === "broken") {
+    const fallback = mileage.rate
+      ? ` Mileage pay uses the last saved rate, ${rateText(mileage.rate)}.`
+      : "";
+    return `The mileage integration is broken.${fallback}`;
   }
-  const question = `The IRS mileage rate changed from ${centsText(checked.rate)} to ${centsText(checked.newer)} a mile on ${shortDate(checked.newer.from)}. Use the new rate?`;
-  if (!confirm(question)) {
-    return checked.rate;
+  if (!mileage.rate) {
+    return "There's no mileage rate saved yet.";
   }
-  const accepted = await call("PUT", "/api/mileage-rate", checked.newer);
-  return accepted.rate;
+  return `The mileage rate of ${rateText(mileage.rate)} ran out on ${fullDate(mileage.rate.through)}.`;
 }
 
-async function workOutPay() {
-  const checked = await call("GET", "/api/mileage-rate");
-  payRate = await chooseRate(checked);
-  if (checked.note) {
-    toast(checked.note);
+function renderRateBanner() {
+  const banner = $("rate-banner");
+  banner.hidden = mileage.state === "current";
+  banner.classList.toggle("broken", mileage.state === "broken");
+  $("rate-banner-text").textContent = rateBannerText();
+  $("rate-refresh").hidden = mileage.state !== "expired";
+}
+
+async function getNewRate() {
+  $("rate-refresh").disabled = true;
+  try {
+    mileage = await call("POST", "/api/mileage-rate/refresh");
+    render();
+    if (mileage.state === "current") {
+      toast(`Mileage rate: ${rateText(mileage.rate)} through ${fullDate(mileage.rate.through)}`);
+    }
+  } finally {
+    $("rate-refresh").disabled = false;
   }
-  render();
-  const dollars = weekPay(
-    weekDates(monday)
-      .map((d) => days[d])
-      .filter(Boolean),
-  );
-  await copyText(dollars);
-  $("miles-hint").textContent = `Copied at ${centsText(payRate)}`;
 }
 
 async function copyTotal(button) {
   const text = $(button.dataset.copy).textContent;
   await copyText(text);
   const hint = button.querySelector(".total-hint");
+  hint.dataset.idle ??= hint.textContent;
   hint.textContent = `Copied ${text}`;
-  setTimeout(() => (hint.textContent = "Tap to copy"), 2000);
+  setTimeout(() => (hint.textContent = hint.dataset.idle), 2000);
 }
 
 async function copyText(text) {
@@ -321,11 +338,13 @@ $("login-form").addEventListener("submit", async (e) => {
 
 $("arrive").addEventListener("click", () => punch("in"));
 $("leave").addEventListener("click", () => punch("out"));
-$("total").addEventListener("click", () => copyTotal($("total")));
-$("miles-total").addEventListener("click", () =>
-  workOutPay().catch((err) => {
+for (const id of ["total", "miles-total"]) {
+  $(id).addEventListener("click", () => copyTotal($(id)));
+}
+$("rate-refresh").addEventListener("click", () =>
+  getNewRate().catch((err) => {
     if (err.message !== "login") {
-      toast(err.message);
+      toast(`Couldn't get the new rate: ${err.message}`);
     }
   }),
 );

@@ -3,58 +3,51 @@ import { join } from "node:path";
 
 export type Rate = { cents: number; from: string; through: string };
 
-export type RateCheck =
-  { rate: Rate } | { rate: Rate; newer: Rate } | { rate: Rate; note: string } | { error: string };
+export type MileageStatus = {
+  rate: Rate | null;
+  state: "current" | "expired" | "broken";
+};
 
 export type MileageRate = {
-  check(today: string): Promise<RateCheck>;
-  accept(body: unknown): Promise<{ rate: Rate } | { error: string }>;
+  status(today: string): Promise<MileageStatus>;
+  refresh(today: string): Promise<MileageStatus>;
+  setByHand(value: unknown, today: string): Promise<MileageStatus | { error: string }>;
 };
 
 export type AskRate = (date: string) => Promise<Rate>;
 
+type Saved = { rate: Rate | null; broken: boolean };
+
 const SERVICE = "https://irs-mileage-rate-per-diem-mcp.lipmichal.workers.dev/mcp";
 const TIMEOUT_MS = 10_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const COULD_NOT_CHECK = "Couldn't check the IRS rate just now";
 
-export async function openMileageRate(dir: string, askRate: AskRate): Promise<MileageRate> {
+export function openMileageRate(dir: string, askRate: AskRate): MileageRate {
   const path = join(dir, "mileage-rate.json");
-  let stored = await readStored(path);
 
-  async function store(rate: Rate) {
-    stored = rate;
-    await writeFile(path + ".tmp", JSON.stringify(rate, null, 1));
-    await rename(path + ".tmp", path);
+  async function status(today: string) {
+    return statusOf(await readSaved(path), today);
   }
 
-  async function check(today: string): Promise<RateCheck> {
-    if (stored && today <= stored.through) {
-      return { rate: stored };
-    }
+  async function refresh(today: string) {
+    const saved = await readSaved(path);
     const asked = await askRate(today).catch(() => null);
-    if (!asked) {
-      return stored
-        ? { rate: stored, note: `${COULD_NOT_CHECK}, so this uses the saved rate.` }
-        : { error: `${COULD_NOT_CHECK}. Try again later.` };
-    }
-    if (!stored || asked.cents === stored.cents) {
-      await store(asked);
-      return { rate: asked };
-    }
-    return { rate: stored, newer: asked };
+    const next = asked && covers(asked, today) ? { rate: asked, broken: false } : brokenFrom(saved);
+    await writeSaved(path, next);
+    return statusOf(next, today);
   }
 
-  async function accept(body: unknown) {
-    const rate = readRate(body);
+  async function setByHand(value: unknown, today: string) {
+    const rate = readRate(value);
     if (!rate) {
-      return { error: "That isn't a mileage rate." };
+      return { error: "A rate needs cents, from and through, with from on or before through." };
     }
-    await store(rate);
-    return { rate };
+    const next = { rate, broken: false };
+    await writeSaved(path, next);
+    return statusOf(next, today);
   }
 
-  return { check, accept };
+  return { status, refresh, setByHand };
 }
 
 export async function askRateService(date: string, fetchJson = postJson): Promise<Rate> {
@@ -64,6 +57,22 @@ export async function askRateService(date: string, fetchJson = postJson): Promis
     throw new Error("The rate service gave an answer without a business rate.");
   }
   return rate;
+}
+
+function statusOf(saved: Saved, today: string): MileageStatus {
+  if (saved.broken) {
+    return { rate: saved.rate, state: "broken" };
+  }
+  const current = saved.rate !== null && covers(saved.rate, today);
+  return { rate: saved.rate, state: current ? "current" : "expired" };
+}
+
+function covers(rate: Rate, today: string) {
+  return rate.from <= today && today <= rate.through;
+}
+
+function brokenFrom(saved: Saved): Saved {
+  return { rate: saved.rate, broken: true };
 }
 
 function rateQuestion(date: string) {
@@ -101,12 +110,19 @@ function isDate(value: unknown): value is string {
   return typeof value === "string" && DATE.test(value);
 }
 
-async function readStored(path: string): Promise<Rate | null> {
+async function readSaved(path: string): Promise<Saved> {
   try {
-    return readRate(JSON.parse(await readFile(path, "utf8")));
+    const value = JSON.parse(await readFile(path, "utf8")) as { broken?: unknown };
+    return { rate: readRate(value), broken: value.broken === true };
   } catch {
-    return null;
+    return { rate: null, broken: false };
   }
+}
+
+async function writeSaved(path: string, saved: Saved) {
+  const value = saved.broken ? { ...saved.rate, broken: true } : saved.rate;
+  await writeFile(path + ".tmp", JSON.stringify(value, null, 1));
+  await rename(path + ".tmp", path);
 }
 
 async function postJson(url: string, body: unknown): Promise<unknown> {

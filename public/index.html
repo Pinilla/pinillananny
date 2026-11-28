@@ -45,6 +45,11 @@
         <button id="this-week" class="link" hidden>Back to this week</button>
       </header>
 
+      <section id="rate-banner" class="banner" role="status" hidden>
+        <p id="rate-banner-text"></p>
+        <button id="rate-refresh" class="primary">Get the new rate</button>
+      </section>
+
       <section id="today" class="today" hidden>
         <p id="today-label" class="today-label"></p>
         <div class="punch">
@@ -67,11 +72,11 @@
           <span id="total-value" class="total-value">0.00</span>
           <span class="total-hint">Tap to copy</span>
         </button>
-        <button id="miles-total" class="total">
+        <button id="miles-total" class="total" data-copy="pay-amount">
           <span class="total-label">Miles</span>
           <span id="miles-value" class="total-value">0</span>
-          <span id="pay-value" class="total-pay" hidden></span>
-          <span id="miles-hint" class="total-hint">Tap for mileage pay</span>
+          <span class="total-pay">$<span id="pay-amount">–</span></span>
+          <span class="total-hint">Tap to copy pay</span>
         </button>
       </div>
       <p id="warning" class="error" role="alert"></p>
