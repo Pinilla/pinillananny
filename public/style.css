@@ -268,9 +268,6 @@ button {
   border-radius: 16px;
   background: var(--card);
 }
-.total.pay {
-  grid-column: 1 / -1;
-}
 .total:active {
   transform: scale(0.99);
 }
@@ -283,6 +280,11 @@ button {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+}
+.total-pay {
+  font-size: 1.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 .total-hint {
   color: var(--accent);

@@ -114,7 +114,8 @@ function render() {
   const entries = dates.map((d) => days[d]).filter(Boolean);
   $("total-value").textContent = totalHours(entries);
   $("miles-value").textContent = totalMiles(entries);
-  $("pay-value").textContent = payRate ? `$${weekPay(entries)}` : "$–";
+  $("pay-value").hidden = !payRate;
+  $("pay-value").textContent = payRate ? `$${weekPay(entries)}` : "";
 
   const bad = dates.filter((d) => days[d]?.in && days[d]?.out && dayMinutes(days[d]) === null);
   const open = dates.filter((d) => d !== today && !days[d]?.in !== !days[d]?.out);
@@ -267,7 +268,7 @@ async function workOutPay() {
       .filter(Boolean),
   );
   await copyText(dollars);
-  $("pay-hint").textContent = `At ${centsText(payRate)} a mile. Copied ${dollars}`;
+  $("miles-hint").textContent = `Copied at ${centsText(payRate)}`;
 }
 
 async function copyTotal(button) {
@@ -320,10 +321,8 @@ $("login-form").addEventListener("submit", async (e) => {
 
 $("arrive").addEventListener("click", () => punch("in"));
 $("leave").addEventListener("click", () => punch("out"));
-for (const id of ["total", "miles-total"]) {
-  $(id).addEventListener("click", () => copyTotal($(id)));
-}
-$("pay-total").addEventListener("click", () =>
+$("total").addEventListener("click", () => copyTotal($("total")));
+$("miles-total").addEventListener("click", () =>
   workOutPay().catch((err) => {
     if (err.message !== "login") {
       toast(err.message);
