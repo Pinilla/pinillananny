@@ -5,7 +5,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { checkDay, type Day, type Days } from "./days.ts";
 import { askRateService, openMileageRate } from "./mileage-rate.ts";
-import { isoDate } from "../public/hours.js";
+import { isoDate, isEmptyDay } from "../public/hours.js";
 
 const HOST = process.env.HOST ?? "127.0.0.1";
 const PORT = Number(process.env.PORT ?? 3300);
@@ -181,8 +181,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
       return send(res, 400, checked);
     }
     const before = days[date] ?? null;
-    const after: Day | null =
-      checked.day.in || checked.day.out || checked.day.miles !== null ? checked.day : null;
+    const after: Day | null = isEmptyDay(checked.day) ? null : checked.day;
     if (after) {
       days[date] = after;
     } else {

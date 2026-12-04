@@ -7,6 +7,7 @@ A weekly time sheet for our nanny. She taps "I'm here!" when she arrives and "I'
 - The week runs Monday to Sunday. The arrows move between weeks.
 - "I'm here!" and "I'm leaving!" fill in today's times from the phone's clock. If today already has a time, the page asks before replacing it.
 - Any time on any day can be typed or changed by hand. Changes save as soon as a field loses focus.
+- "Clear" under a day's date deletes that day's times and miles, after asking first. It shows only on days that have something entered.
 - A day counts toward the total only when it has both times and "Left" is after "Arrived". The page lists any day that's missing a time.
 - The total adds up whole minutes first and rounds once at the end. A day's own hours are rounded on their own, so the day figures can add up to 0.01 more or less than the total. The total is the accurate one.
 - Miles per day can have decimals and are rounded to the hundredth. Days with no miles count as 0.

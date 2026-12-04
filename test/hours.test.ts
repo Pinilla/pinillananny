@@ -8,6 +8,7 @@ import {
   mileagePay,
   parseMiles,
   roundHours,
+  isEmptyDay,
   mondayOf,
   weekDates,
   isoDate,
@@ -119,4 +120,13 @@ test("mileage pay is the miles times the rate, rounded to the cent", () => {
   assert.equal(mileagePay("10", 72.5), "7.25");
   assert.equal(mileagePay("0.33", 72.5), "0.24");
   assert.equal(mileagePay("0", 76), "0.00");
+});
+
+test("isEmptyDay is true only when a day has no times and no miles", () => {
+  assert.equal(isEmptyDay({ in: null, out: null, miles: null }), true);
+  assert.equal(isEmptyDay({ in: null, out: null }), true);
+  assert.equal(isEmptyDay(undefined), true);
+  assert.equal(isEmptyDay({ in: "08:00", out: null, miles: null }), false);
+  assert.equal(isEmptyDay({ in: null, out: "17:00", miles: null }), false);
+  assert.equal(isEmptyDay({ in: null, out: null, miles: 0 }), false);
 });

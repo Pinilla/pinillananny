@@ -242,6 +242,16 @@ button {
   color: var(--muted);
   font-size: 0.8rem;
 }
+.day .clear {
+  display: block;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--error);
+  font-size: 0.8rem;
+  text-decoration: underline;
+}
 .day input {
   width: 100%;
   min-width: 0;
