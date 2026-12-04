@@ -12,6 +12,10 @@ export function dayMinutes(entry) {
   return end - start;
 }
 
+export function isEmptyDay(entry) {
+  return !entry?.in && !entry?.out && (entry?.miles ?? null) === null;
+}
+
 export function totalHours(entries) {
   let minutes = 0;
   for (const e of entries) {

@@ -5,6 +5,7 @@ import {
   mileagePay,
   parseMiles,
   roundHours,
+  isEmptyDay,
   isoDate,
   mondayOf,
   weekDates,
@@ -46,10 +47,10 @@ async function loadWeek() {
 
 async function saveDay(date, day) {
   const saved = await call("PUT", `/api/days/${date}`, day);
-  if (saved.in || saved.out || saved.miles != null) {
-    days[date] = saved;
-  } else {
+  if (isEmptyDay(saved)) {
     delete days[date];
+  } else {
+    days[date] = saved;
   }
   render();
 }
@@ -147,6 +148,9 @@ function dayRow(date, name, isToday) {
   const small = document.createElement("small");
   small.textContent = shortDate(date);
   label.append(small);
+  if (!isEmptyDay(entry)) {
+    label.append(clearButton(date, name));
+  }
 
   const input = (key, aria) => {
     const el = document.createElement("input");
@@ -216,6 +220,30 @@ function dayRow(date, name, isToday) {
 
   li.append(label, input("in", "Arrived"), input("out", "Left"), miles, hours);
   return li;
+}
+
+function clearButton(date, name) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "clear";
+  button.textContent = "Clear";
+  button.setAttribute("aria-label", `Clear ${name} ${shortDate(date)}`);
+  button.addEventListener("click", () => clearDay(date, name));
+  return button;
+}
+
+async function clearDay(date, name) {
+  if (!confirm(`Delete the times and miles for ${name} ${shortDate(date)}?`)) {
+    return;
+  }
+  try {
+    await saveDay(date, { in: null, out: null, miles: null });
+    toast("Cleared");
+  } catch (err) {
+    if (err.message !== "login") {
+      toast(`Couldn't clear: ${err.message}`);
+    }
+  }
 }
 
 async function punch(key) {
