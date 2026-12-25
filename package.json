@@ -1,0 +1,22 @@
+{
+  "name": "pinillananny",
+  "version": "0.1.0",
+  "description": "A weekly time sheet for a nanny, with arrive and leave buttons and a copyable hours total.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "format": "oxlint --fix --quiet; oxlint --fix --quiet; prettier --write --log-level warn . && oxlint",
+    "check-format": "oxlint && prettier --check .",
+    "prepare": "git config core.hooksPath .githooks || true"
+  },
+  "devDependencies": {
+    "oxlint": "^1.95.0",
+    "prettier": "^3.10.1"
+  }
+}
