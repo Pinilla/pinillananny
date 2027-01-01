@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 
 export function openPtoPanel({ call, copyText, toast, toastError }) {
   let week = null;
-  let status = { balance: 0, hours: 0 };
+  let status = { balance: 0, hours: 0, payout: null };
 
   async function load(monday) {
     week = monday;
@@ -25,6 +25,7 @@ export function openPtoPanel({ call, copyText, toast, toastError }) {
 
   function render() {
     renderBalance(status.balance);
+    renderPayout(status);
     if (document.activeElement !== $("pto-hours")) {
       renderHours();
     }
@@ -55,7 +56,7 @@ export function openPtoPanel({ call, copyText, toast, toastError }) {
       await load(week);
       return;
     }
-    status = saved;
+    status = { ...status, ...saved };
     render();
     await refreshOpenHistory();
   }
@@ -85,6 +86,18 @@ export function openPtoPanel({ call, copyText, toast, toastError }) {
     await refreshOpenHistory();
   }
 
+  async function finishPayout() {
+    if (!confirm("Is the PTO paid out? This hides the reminder until next year.")) {
+      return;
+    }
+    status.payout = (await call("POST", "/api/pto/payout/done")).payout;
+    render();
+    toast("Reminder done until next year");
+  }
+
+  $("payout-done").addEventListener("click", () =>
+    finishPayout().catch((err) => toastError("Couldn't save", err)),
+  );
   $("pto-hours").addEventListener("change", () =>
     saveHours().catch((err) => toastError("Couldn't save", err)),
   );
@@ -131,6 +144,15 @@ function typedHours(input) {
 function renderBalance(balance) {
   $("pto-balance").textContent = hoursText(balance);
   $("pto-balance").classList.toggle("negative", balance < 0);
+}
+
+function renderPayout({ payout, balance }) {
+  $("payout-banner").hidden = payout === null;
+  if (payout) {
+    $("payout-banner-text").textContent =
+      `PTO payout is due by ${fullDate(payout.date)}. The balance is ${hoursText(balance)}. ` +
+      `${hoursText(payout.hours)} of new PTO are due the same day.`;
+  }
 }
 
 function closeBalanceForm() {
