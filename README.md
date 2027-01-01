@@ -45,6 +45,7 @@ Things to know:
 - PTO entered for a later week comes off the balance right away.
 - "PTO history" lists every week with PTO and every change to the balance, newest first.
 - Someone logged in with the admin PIN also gets "Change balance", which sets the balance to a new number. The balance starts at 0 and changes only by hand and by PTO used.
+- With the two PTO settings below, admins get a reminder to pay out unused PTO. It appears three weeks before the yearly renewal date, with the balance and the hours of new PTO due that day. It stays until an admin taps "Done", and comes back the next year. The app doesn't change the balance itself.
 - On iPhone, Share > Add to Home Screen gives it an app icon.
 
 ## Login
@@ -68,6 +69,8 @@ There are two PINs, each 4 to 8 digits. `NANNY_PIN` is the nanny's. `NANNY_ADMIN
 }
 ```
 
+`$NANNY_DATA/pto-payout.json` holds the last renewal date whose payout is done.
+
 `$NANNY_DATA/changes.jsonl` gets a line for every change to a day or to a week's PTO, with the time of the change, the values before and after, and whether the nanny or an admin made it. `$NANNY_DATA/secret` signs the login cookie. `$NANNY_DATA/mileage-rate.json` holds the saved mileage rate in cents, the dates it applies to, and `"broken": true` after a failed check.
 
 ## Running it
@@ -85,6 +88,8 @@ The app needs no `npm install`, but the formatter does. `npm install` turns on a
 |---|---|---|
 | `NANNY_PIN` | none, required | The nanny's PIN |
 | `NANNY_ADMIN_PIN` | none | The parents' PIN |
+| `NANNY_PTO_RENEWS` | none | The next date new PTO is granted, like `2027-03-15`. It repeats every year. Turns on the payout reminder |
+| `NANNY_PTO_YEARLY_HOURS` | none | The hours granted on that date. Required with `NANNY_PTO_RENEWS` |
 | `HOST` | `127.0.0.1` | Address to listen on |
 | `PORT` | `3300` | Port to listen on |
 | `NANNY_DATA` | `./data` | Folder for the data files |

@@ -79,9 +79,12 @@ export function parseIsoDate(iso) {
   return new Date(y, m - 1, d);
 }
 
+export function isRealDate(iso) {
+  return isoDate(parseIsoDate(iso)) === iso;
+}
+
 export function isMonday(iso) {
-  const date = parseIsoDate(iso);
-  return isoDate(date) === iso && date.getDay() === 1;
+  return isRealDate(iso) && parseIsoDate(iso).getDay() === 1;
 }
 
 export function mondayOf(d) {

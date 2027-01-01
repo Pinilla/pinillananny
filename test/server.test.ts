@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isoDate } from "../public/hours.js";
 
 const SERVER = join(import.meta.dirname, "../src/server.ts");
 const WEEK = "2027-03-01";
@@ -27,6 +28,8 @@ before(async () => {
       NANNY_DATA: dir,
       NANNY_PIN: "1111",
       NANNY_ADMIN_PIN: "2222",
+      NANNY_PTO_RENEWS: isoDate(new Date()),
+      NANNY_PTO_YEARLY_HOURS: "40",
     },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -115,6 +118,22 @@ test("the change log says who logged PTO", async () => {
     .find((line) => line.ptoWeek === "2027-05-03");
   assert.equal(logged.by, "nanny");
   assert.equal(logged.after, 4);
+});
+
+async function payoutShownTo(cookie: string) {
+  return (await (await request("GET", `/api/pto?week=${WEEK}`, cookie)).json()).payout;
+}
+
+test("only an admin sees the payout reminder", async () => {
+  assert.equal((await payoutShownTo(admin)).hours, 40);
+  assert.equal(await payoutShownTo(nanny), null);
+});
+
+test("only an admin can mark the payout done", async () => {
+  assert.equal((await request("POST", "/api/pto/payout/done", nanny)).status, 403);
+  assert.notEqual(await payoutShownTo(admin), null);
+  assert.equal((await request("POST", "/api/pto/payout/done", admin)).status, 200);
+  assert.equal(await payoutShownTo(admin), null);
 });
 
 test("logging out clears the cookie", async () => {

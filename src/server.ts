@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { checkDay, type Day, type Days } from "./days.ts";
 import { openLogins, type Role } from "./logins.ts";
 import { askRateService, openMileageRate } from "./mileage-rate.ts";
+import { openPayoutReminder } from "./payout-reminder.ts";
 import { openPto } from "./pto.ts";
 import { isoDate, isEmptyDay, isMonday, parsePtoBalance, parseWeekPto } from "../public/hours.js";
 
@@ -16,6 +17,10 @@ const DATA = process.env.NANNY_DATA ?? join(ROOT, "data");
 const PINS = {
   nanny: process.env.NANNY_PIN ?? "",
   admin: process.env.NANNY_ADMIN_PIN ?? "",
+};
+const PTO_RENEWAL = {
+  firstRenewal: process.env.NANNY_PTO_RENEWS ?? "",
+  yearlyHours: process.env.NANNY_PTO_YEARLY_HOURS ?? "",
 };
 const PUBLIC = join(ROOT, "public");
 const DAYS_FILE = join(DATA, "days.json");
@@ -56,6 +61,12 @@ try {
 const logins = openLogins(PINS, secret);
 if ("error" in logins) {
   console.error(logins.error);
+  process.exit(1);
+}
+
+const payoutReminder = openPayoutReminder(DATA, PTO_RENEWAL);
+if ("error" in payoutReminder) {
+  console.error(payoutReminder.error);
   process.exit(1);
 }
 
@@ -158,8 +169,10 @@ function logOut(req: IncomingMessage, res: ServerResponse) {
 
 async function ptoApi(req: IncomingMessage, res: ServerResponse, url: URL, role: Role) {
   if (url.pathname === "/api/pto" && req.method === "GET") {
-    const week = url.searchParams.get("week") ?? "";
-    return isMonday(week) ? send(res, 200, pto.status(week)) : send(res, 400, NOT_A_MONDAY);
+    return showPto(res, url.searchParams.get("week") ?? "", role);
+  }
+  if (url.pathname === "/api/pto/payout/done" && req.method === "POST") {
+    return finishPayout(res, role);
   }
   if (url.pathname === "/api/pto/history" && req.method === "GET") {
     return send(res, 200, pto.history());
@@ -172,6 +185,25 @@ async function ptoApi(req: IncomingMessage, res: ServerResponse, url: URL, role:
     return usePtoInWeek(req, res, week, role);
   }
   return send(res, 404, { error: "not found" });
+}
+
+async function showPto(res: ServerResponse, week: string, role: Role) {
+  if (!isMonday(week)) {
+    return send(res, 400, NOT_A_MONDAY);
+  }
+  const payout = role === "admin" ? await payoutReminder.due(isoDate(new Date())) : null;
+  return send(res, 200, { ...pto.status(week), payout });
+}
+
+async function finishPayout(res: ServerResponse, role: Role) {
+  if (role !== "admin") {
+    return send(res, 403, { error: "Only an admin can finish the PTO payout." });
+  }
+  const finished = await payoutReminder.markDone(isoDate(new Date()));
+  if (finished) {
+    await logChange({ by: role, ptoPayoutDone: finished.date });
+  }
+  return send(res, 200, { payout: null });
 }
 
 async function usePtoInWeek(req: IncomingMessage, res: ServerResponse, week: string, role: Role) {
