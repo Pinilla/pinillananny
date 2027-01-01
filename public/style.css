@@ -330,6 +330,97 @@ button {
   margin: 10px 0 0;
 }
 
+.pto {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.pto-week,
+.pto-form {
+  display: grid;
+  grid-template-columns: 1fr 5rem auto;
+  gap: 10px;
+  align-items: center;
+}
+.pto-form {
+  grid-template-columns: 1fr 1fr;
+}
+.pto input {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  padding: 8px;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+.pto-balance {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.pto-balance strong {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.pto-balance .negative {
+  color: var(--error);
+}
+.pto-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.pto-actions .pto-button {
+  flex: 1;
+  white-space: nowrap;
+}
+.pto-button {
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: none;
+  color: var(--accent);
+}
+.pto-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pto-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.pto-history span:first-child {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pto-history span:last-child {
+  text-align: right;
+}
+.log-out {
+  display: block;
+  margin: 20px auto 0;
+  padding: 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-decoration: underline;
+}
+
 .toast {
   position: fixed;
   left: 50%;

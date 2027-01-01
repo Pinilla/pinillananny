@@ -11,7 +11,7 @@ Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=3300
 Environment=NANNY_DATA=/var/lib/pinillananny
-# NANNY_PIN lives here, readable only by root.
+# NANNY_PIN and NANNY_ADMIN_PIN live here, readable only by root.
 EnvironmentFile=/etc/pinillananny.env
 ExecStart=/opt/node/bin/node src/server.ts
 Restart=on-failure

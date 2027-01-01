@@ -1,27 +1,27 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, writeFile, rename, mkdir, appendFile } from "node:fs/promises";
 import { join, extname, dirname } from "node:path";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { checkDay, type Day, type Days } from "./days.ts";
+import { openLogins, type Role } from "./logins.ts";
 import { askRateService, openMileageRate } from "./mileage-rate.ts";
-import { isoDate, isEmptyDay } from "../public/hours.js";
+import { openPto } from "./pto.ts";
+import { isoDate, isEmptyDay, isMonday, parsePtoBalance, parseWeekPto } from "../public/hours.js";
 
 const HOST = process.env.HOST ?? "127.0.0.1";
 const PORT = Number(process.env.PORT ?? 3300);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DATA = process.env.NANNY_DATA ?? join(ROOT, "data");
-const PIN = process.env.NANNY_PIN ?? "";
+const PINS = {
+  nanny: process.env.NANNY_PIN ?? "",
+  admin: process.env.NANNY_ADMIN_PIN ?? "",
+};
 const PUBLIC = join(ROOT, "public");
 const DAYS_FILE = join(DATA, "days.json");
 const LOG_FILE = join(DATA, "changes.jsonl");
 const COOKIE = "nanny";
 const YEAR = 365 * 24 * 3600;
-
-if (!/^\d{4,8}$/.test(PIN)) {
-  console.error("Set NANNY_PIN to 4 to 8 digits.");
-  process.exit(1);
-}
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -43,6 +43,7 @@ try {
 } catch {}
 
 const mileageRate = openMileageRate(DATA, askRateService);
+const pto = await openPto(DATA);
 
 let secret: Buffer;
 try {
@@ -51,7 +52,12 @@ try {
   secret = randomBytes(32);
   await writeFile(join(DATA, "secret"), secret, { mode: 0o600 });
 }
-const TOKEN = createHmac("sha256", secret).update(PIN).digest("base64url");
+
+const logins = openLogins(PINS, secret);
+if ("error" in logins) {
+  console.error(logins.error);
+  process.exit(1);
+}
 
 let saving = Promise.resolve();
 function save() {
@@ -61,6 +67,10 @@ function save() {
     await rename(DAYS_FILE + ".tmp", DAYS_FILE);
   });
   return saving;
+}
+
+async function logChange(change: Record<string, unknown>) {
+  await appendFile(LOG_FILE, JSON.stringify({ at: new Date().toISOString(), ...change }) + "\n");
 }
 
 function cookies(req: IncomingMessage): Record<string, string> {
@@ -74,14 +84,9 @@ function cookies(req: IncomingMessage): Record<string, string> {
   return out;
 }
 
-function same(a: string, b: string) {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
-
-function loggedIn(req: IncomingMessage) {
-  return same(cookies(req)[COOKIE] ?? "", TOKEN);
+function loginCookie(req: IncomingMessage, value: string, maxAge: number) {
+  const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  return `${COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Strict${secure}`;
 }
 
 const failsByIp = new Map<string, number[]>();
@@ -130,32 +135,91 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const NOT_A_MONDAY = { error: "week must be the date of a Monday, as YYYY-MM-DD" };
+
+async function logIn(req: IncomingMessage, res: ServerResponse) {
+  const ip = (req.headers["x-real-ip"] as string) ?? req.socket.remoteAddress ?? "";
+  if (tooManyFails(ip)) {
+    return send(res, 429, { error: "Too many wrong PINs. Try again in 15 minutes." });
+  }
+  const body = (await readJson(req)) as { pin?: unknown };
+  const role = logins.roleOfPin(body.pin);
+  if (!role) {
+    recordFail(ip);
+    return send(res, 401, { error: "That PIN isn't right." });
+  }
+  const cookie = loginCookie(req, logins.tokenOf(role), YEAR);
+  return send(res, 200, { ok: true }, { "set-cookie": cookie });
+}
+
+function logOut(req: IncomingMessage, res: ServerResponse) {
+  return send(res, 200, { ok: true }, { "set-cookie": loginCookie(req, "", 0) });
+}
+
+async function ptoApi(req: IncomingMessage, res: ServerResponse, url: URL, role: Role) {
+  if (url.pathname === "/api/pto" && req.method === "GET") {
+    const week = url.searchParams.get("week") ?? "";
+    return isMonday(week) ? send(res, 200, pto.status(week)) : send(res, 400, NOT_A_MONDAY);
+  }
+  if (url.pathname === "/api/pto/history" && req.method === "GET") {
+    return send(res, 200, pto.history());
+  }
+  if (url.pathname === "/api/pto/balance" && req.method === "PUT") {
+    return setPtoBalance(req, res, role);
+  }
+  const week = /^\/api\/pto\/weeks\/(\d{4}-\d{2}-\d{2})$/.exec(url.pathname)?.[1];
+  if (week && req.method === "PUT") {
+    return usePtoInWeek(req, res, week, role);
+  }
+  return send(res, 404, { error: "not found" });
+}
+
+async function usePtoInWeek(req: IncomingMessage, res: ServerResponse, week: string, role: Role) {
+  if (!isMonday(week)) {
+    return send(res, 400, NOT_A_MONDAY);
+  }
+  const { hours } = (await readJson(req)) as { hours?: unknown };
+  const parsed = typeof hours === "number" ? parseWeekPto(hours) : null;
+  if (parsed === null) {
+    return send(res, 400, { error: "PTO must be a number from 0 to 168." });
+  }
+  const before = pto.status(week).hours;
+  const after = await pto.useInWeek(week, parsed);
+  await logChange({ by: role, ptoWeek: week, before, after: after.hours });
+  return send(res, 200, after);
+}
+
+async function setPtoBalance(req: IncomingMessage, res: ServerResponse, role: Role) {
+  if (role !== "admin") {
+    return send(res, 403, { error: "Only an admin can change the PTO balance." });
+  }
+  const { balance } = (await readJson(req)) as { balance?: unknown };
+  const parsed = typeof balance === "number" ? parsePtoBalance(balance) : null;
+  if (parsed === null) {
+    return send(res, 400, { error: "The balance must be a number from -2000 to 2000." });
+  }
+  return send(res, 200, { balance: await pto.setBalance(parsed, new Date()) });
+}
 
 async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
-  const ip = (req.headers["x-real-ip"] as string) ?? req.socket.remoteAddress ?? "";
-
   if (url.pathname === "/api/login" && req.method === "POST") {
-    if (tooManyFails(ip)) {
-      return send(res, 429, { error: "Too many wrong PINs. Try again in 15 minutes." });
-    }
-    const body = (await readJson(req)) as { pin?: unknown };
-    if (typeof body.pin !== "string" || !same(body.pin, PIN)) {
-      recordFail(ip);
-      return send(res, 401, { error: "That PIN isn't right." });
-    }
-    const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
-    return send(
-      res,
-      200,
-      { ok: true },
-      {
-        "set-cookie": `${COOKIE}=${TOKEN}; Path=/; Max-Age=${YEAR}; HttpOnly; SameSite=Strict${secure}`,
-      },
-    );
+    return logIn(req, res);
+  }
+  if (url.pathname === "/api/logout" && req.method === "POST") {
+    return logOut(req, res);
   }
 
-  if (!loggedIn(req)) {
+  const role = logins.roleOfToken(cookies(req)[COOKIE] ?? "");
+  if (!role) {
     return send(res, 401, { error: "Log in first." });
+  }
+
+  if (url.pathname === "/api/me" && req.method === "GET") {
+    return send(res, 200, { role });
+  }
+
+  if (url.pathname === "/api/pto" || url.pathname.startsWith("/api/pto/")) {
+    return ptoApi(req, res, url, role);
   }
 
   if (url.pathname === "/api/days" && req.method === "GET") {
@@ -188,10 +252,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL) {
       delete days[date];
     }
     await save();
-    await appendFile(
-      LOG_FILE,
-      JSON.stringify({ at: new Date().toISOString(), date, before, after }) + "\n",
-    );
+    await logChange({ by: role, date, before, after });
     return send(res, 200, after ?? {});
   }
 
