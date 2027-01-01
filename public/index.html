@@ -80,6 +80,43 @@
         </button>
       </div>
       <p id="warning" class="error" role="alert"></p>
+
+      <section class="pto" aria-label="PTO">
+        <div class="pto-week">
+          <label for="pto-hours">PTO hours this week</label>
+          <input
+            id="pto-hours"
+            type="number"
+            inputmode="decimal"
+            min="0"
+            max="168"
+            step="any"
+            placeholder="0"
+          />
+          <button id="pto-copy" class="pto-button">Copy</button>
+        </div>
+        <p class="pto-balance">PTO balance <strong id="pto-balance"></strong></p>
+        <div class="pto-actions">
+          <button
+            id="pto-history-toggle"
+            class="pto-button"
+            aria-expanded="false"
+            aria-controls="pto-history"
+          >
+            PTO history
+          </button>
+          <button id="pto-change" class="pto-button" hidden>Change balance</button>
+        </div>
+        <form id="pto-balance-form" class="pto-form" novalidate hidden>
+          <label for="pto-new-balance">New balance in hours</label>
+          <input id="pto-new-balance" type="number" step="any" />
+          <button type="submit" class="primary">Save</button>
+          <button type="button" id="pto-cancel" class="pto-button">Cancel</button>
+        </form>
+        <ol id="pto-history" class="pto-history" hidden></ol>
+      </section>
+
+      <button id="log-out" class="log-out">Log out</button>
     </main>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>

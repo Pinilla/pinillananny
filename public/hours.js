@@ -29,11 +29,23 @@ export function roundHours(minutes) {
 }
 
 export function parseMiles(value) {
+  return parseBetween(value, 0, 2000);
+}
+
+export function parseWeekPto(value) {
+  return parseBetween(value, 0, 168);
+}
+
+export function parsePtoBalance(value) {
+  return parseBetween(value, -2000, 2000);
+}
+
+function parseBetween(value, min, max) {
   if (value === null || value === undefined || value === "") {
     return null;
   }
   const n = typeof value === "number" ? value : Number(String(value).trim());
-  if (!Number.isFinite(n) || n < 0 || n > 2000) {
+  if (!Number.isFinite(n) || n < min || n > max) {
     return null;
   }
   return Math.round(n * 100) / 100;
@@ -60,6 +72,16 @@ export function mileagePay(miles, cents) {
 export function isoDate(d) {
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export function parseIsoDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function isMonday(iso) {
+  const date = parseIsoDate(iso);
+  return isoDate(date) === iso && date.getDay() === 1;
 }
 
 export function mondayOf(d) {

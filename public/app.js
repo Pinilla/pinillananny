@@ -10,6 +10,8 @@ import {
   mondayOf,
   weekDates,
 } from "./hours.js";
+import { fullDate, shortDate } from "./dates.js";
+import { openPtoPanel } from "./pto.js";
 
 const $ = (id) => document.getElementById(id);
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -18,6 +20,7 @@ let monday = mondayOf(new Date());
 let followToday = true;
 let days = {};
 let mileage = { rate: null, state: "current" };
+const pto = openPtoPanel({ call, copyText, toast, toastError });
 
 async function call(method, path, body) {
   const res = await fetch(path, {
@@ -41,6 +44,7 @@ async function loadWeek() {
   [days, mileage] = await Promise.all([
     call("GET", `/api/days?from=${dates[0]}&to=${dates[6]}`),
     call("GET", "/api/mileage-rate"),
+    pto.load(dates[0]),
   ]);
   render();
 }
@@ -68,11 +72,6 @@ function nowHHMM() {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-function shortDate(iso) {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
 let toastTimer;
 function toast(text) {
   const el = $("toast");
@@ -80,6 +79,12 @@ function toast(text) {
   el.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove("show"), 1800);
+}
+
+function toastError(problem, err) {
+  if (err.message !== "login") {
+    toast(`${problem}: ${err.message}`);
+  }
 }
 
 function render() {
@@ -167,9 +172,7 @@ function dayRow(date, name, isToday) {
         await saveDay(date, { ...entry, [key]: value });
         toast("Saved");
       } catch (err) {
-        if (err.message !== "login") {
-          toast(`Couldn't save: ${err.message}`);
-        }
+        toastError("Couldn't save", err);
       }
     });
     return el;
@@ -200,9 +203,7 @@ function dayRow(date, name, isToday) {
       await saveDay(date, { ...entry, miles: value });
       toast("Saved");
     } catch (err) {
-      if (err.message !== "login") {
-        toast(`Couldn't save: ${err.message}`);
-      }
+      toastError("Couldn't save", err);
     }
   });
 
@@ -240,9 +241,7 @@ async function clearDay(date, name) {
     await saveDay(date, { in: null, out: null, miles: null });
     toast("Cleared");
   } catch (err) {
-    if (err.message !== "login") {
-      toast(`Couldn't clear: ${err.message}`);
-    }
+    toastError("Couldn't clear", err);
   }
 }
 
@@ -262,19 +261,8 @@ async function punch(key) {
     await saveDay(today, { ...entry, [key]: now });
     toast(key === "in" ? `Welcome! Arrived at ${to12h(now)}` : `Bye! Left at ${to12h(now)}`);
   } catch (err) {
-    if (err.message !== "login") {
-      toast(`Couldn't save: ${err.message}`);
-    }
+    toastError("Couldn't save", err);
   }
-}
-
-function fullDate(iso) {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 }
 
 function rateText(rate) {
@@ -340,7 +328,12 @@ async function copyText(text) {
   }
 }
 
+function saveFocusedField() {
+  document.activeElement?.blur();
+}
+
 function moveWeek(weeks) {
+  saveFocusedField();
   monday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + weeks * 7);
   followToday = isoDate(monday) === isoDate(mondayOf(new Date()));
   loadWeek().catch(() => {});
@@ -350,6 +343,11 @@ function showLogin() {
   $("app").hidden = true;
   $("login").hidden = false;
   $("pin").focus();
+}
+
+async function logOut() {
+  await call("POST", "/api/logout");
+  location.reload();
 }
 
 $("login-form").addEventListener("submit", async (e) => {
@@ -370,15 +368,15 @@ for (const id of ["total", "miles-total"]) {
   $(id).addEventListener("click", () => copyTotal($(id)));
 }
 $("rate-refresh").addEventListener("click", () =>
-  getNewRate().catch((err) => {
-    if (err.message !== "login") {
-      toast(`Couldn't get the new rate: ${err.message}`);
-    }
-  }),
+  getNewRate().catch((err) => toastError("Couldn't get the new rate", err)),
+);
+$("log-out").addEventListener("click", () =>
+  logOut().catch((err) => toastError("Couldn't log out", err)),
 );
 $("prev").addEventListener("click", () => moveWeek(-1));
 $("next").addEventListener("click", () => moveWeek(1));
 $("this-week").addEventListener("click", () => {
+  saveFocusedField();
   monday = mondayOf(new Date());
   followToday = true;
   loadWeek().catch(() => {});
@@ -401,13 +399,12 @@ setInterval(refresh, 60_000);
 
 async function start() {
   try {
-    await loadWeek();
+    const [{ role }] = await Promise.all([call("GET", "/api/me"), loadWeek()]);
+    pto.allowBalanceChanges(role === "admin");
     $("login").hidden = true;
     $("app").hidden = false;
   } catch (err) {
-    if (err.message !== "login") {
-      toast(`Couldn't load: ${err.message}`);
-    }
+    toastError("Couldn't load", err);
   }
 }
 
